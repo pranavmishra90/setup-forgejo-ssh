@@ -1,0 +1,7 @@
+[project]
+name = "setup-forgejo-ssh"
+version = "0.1.0"
+description = "Composite action that writes an SSH config and known_hosts, then verifies host key fingerprints against pinned values."
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = []

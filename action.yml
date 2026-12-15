@@ -1,0 +1,101 @@
+name: Setup Forgejo SSH
+description: Configure SSH and verify pinned host keys. Includes github.com and codeberg.org by default.
+
+inputs:
+  ssh-host:
+    description: SSH hostname of the Forgejo instance. Falls back to the SSH_FORGEJO_DOMAIN env var when empty.
+    required: false
+    default: ''
+  ssh-port:
+    description: SSH port of the Forgejo instance
+    required: false
+    default: '22'
+  use-default-hosts:
+    description: Include the built-in known_hosts and fingerprints for github.com and codeberg.org
+    required: false
+    default: 'true'
+  known-hosts-b64:
+    description: Base64-encoded known_hosts entries to add (for example, your Forgejo host)
+    required: false
+    default: ''
+  expected-fingerprints:
+    description: Expected ssh-keygen -lf output for each entry in known-hosts-b64, one per line
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Write SSH config
+      shell: bash
+      env:
+        INPUT_HOST: ${{ inputs.ssh-host }}
+        INPUT_PORT: ${{ inputs.ssh-port }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+
+        SSH_HOST="${INPUT_HOST:-${SSH_FORGEJO_DOMAIN:-}}"
+        SSH_PORT="${INPUT_PORT:-22}"
+
+        if [ -z "$SSH_HOST" ]; then
+          echo "::error::No SSH host. Set the ssh-host input or the SSH_FORGEJO_DOMAIN env var."
+          exit 1
+        fi
+        if [[ ! "$SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then
+          echo "::error::invalid ssh-host"
+          exit 1
+        fi
+        if [[ ! "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$SSH_PORT < 1 || 10#$SSH_PORT > 65535 )); then
+          echo "::error::invalid ssh-port"
+          exit 1
+        fi
+
+        mkdir -p ~/.ssh && chmod 700 ~/.ssh
+
+        template=$(cat "${ACTION_PATH}/templates/ssh_config.tmpl")
+        template=${template//'${SSH_HOST}'/$SSH_HOST}
+        template=${template//'${SSH_PORT}'/$SSH_PORT}
+        printf '%s\n' "$template" > ~/.ssh/config
+        chmod 600 ~/.ssh/config
+
+    - name: Write known_hosts
+      shell: bash
+      env:
+        USE_DEFAULTS: ${{ inputs.use-default-hosts }}
+        KNOWN_HOSTS_B64: ${{ inputs.known-hosts-b64 }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        : > ~/.ssh/known_hosts
+        chmod 600 ~/.ssh/known_hosts
+
+        if [ "$USE_DEFAULTS" = "true" ]; then
+          cat "${ACTION_PATH}/templates/known_hosts.default" >> ~/.ssh/known_hosts
+        fi
+
+        if [ -n "$KNOWN_HOSTS_B64" ]; then
+          printf '%s' "$KNOWN_HOSTS_B64" | base64 -d >> ~/.ssh/known_hosts
+          echo >> ~/.ssh/known_hosts
+        fi
+
+        echo "known_hosts: $(wc -l < ~/.ssh/known_hosts) line(s)"
+        awk '{print "  " $1, $2}' ~/.ssh/known_hosts
+
+    - name: Verify host key fingerprints
+      shell: bash
+      env:
+        USE_DEFAULTS: ${{ inputs.use-default-hosts }}
+        EXPECTED_INPUT: ${{ inputs.expected-fingerprints }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        expected=$(mktemp)
+        trap 'rm -f "$expected"' EXIT
+
+        if [ "$USE_DEFAULTS" = "true" ]; then
+          cat "${ACTION_PATH}/templates/fingerprints.default" >> "$expected"
+        fi
+        printf '%s\n' "$EXPECTED_INPUT" >> "$expected"
+
+        python3 "${ACTION_PATH}/scripts/verify_known_hosts.py" "$HOME/.ssh/known_hosts" "$expected"
