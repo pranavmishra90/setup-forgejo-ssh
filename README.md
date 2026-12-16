@@ -9,7 +9,7 @@ Built-in hosts: github.com, codeberg.org (ed25519 only).
 
 | Input | Default | Description |
 |---|---|---|
-| `ssh-host` | `$SSH_FORGEJO_DOMAIN` | Forgejo SSH hostname |
+| `ssh-host` | `${{ env.SSH_FORGEJO_DOMAIN }}` | Forgejo SSH hostname |
 | `ssh-port` | `22` | Forgejo SSH port |
 | `use-default-hosts` | `true` | Include built-in github.com and codeberg.org entries |
 | `known-hosts-b64` | `''` | Base64 known_hosts entries for your host(s) |
@@ -20,11 +20,20 @@ Built-in hosts: github.com, codeberg.org (ed25519 only).
 Pin to a full commit SHA. Tags can move.
 
 ```yaml
-- uses: your-org/setup-forgejo-ssh@<full-sha> # v1.0.0
-  with:
-    known-hosts-b64: ${{ vars.SSH_FORGEJO_KNOWN_HOSTS_B64 }}
-    expected-fingerprints: |
-      256 SHA256:<fp> <your-host> (ED25519)
+env:
+  SSH_FORGEJO_DOMAIN: ${{ vars.SSH_FORGEJO_DOMAIN }}
+
+jobs:
+  forgejo-remote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup | SSH Config with Known Hosts
+        uses: pranavmishra90/setup-forgejo-ssh@main # Recommended to pin an exact SHA
+        with:
+          known-hosts-b64: ${{ vars.SSH_FORGEJO_KNOWN_HOSTS_B64 }}
+          expected-fingerprints: |
+            256 SHA256:s82t9cJoC5oqy2aLTG6fSutCsmNZ+2Te/irYu6yX3yk ${{ vars.SSH_FORGEJO_DOMAIN }} (ED25519)
+            256 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU github.com (ED25519)
 ```
 
 ## Customizing
